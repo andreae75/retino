@@ -4,6 +4,8 @@ Visualizzatore di fumetti per Windows (WinUI 3, scritto in Rust con `windows-rea
 Lavora insieme a [Pescatore](https://github.com/andreae75/pescatore): un clic su una copertina
 in «Completati», o su «Leggi» in una scheda finita, apre il fumetto qui.
 
+Fa parte di **Rustbox**, una raccolta di programmini in Rust: [Pescatore](https://github.com/andreae75/pescatore) (scarica gallerie), [Retino](https://github.com/andreae75/retino) (legge i fumetti), [Ferry](https://github.com/andreae75/ferry) (copia e sposta file) e [Rustabile](https://github.com/andreae75/rustabile) (musica).
+
 ## Cosa apre
 
 - CBR e CBZ in formato ZIP (quelli di Pescatore lo sono); i CBR in formato RAR non ancora.
@@ -29,5 +31,4 @@ Riapre ogni fumetto dall'ultima pagina letta (`%APPDATA%\retino\segnalibri.txt`)
 ## Installazione
 
 `cargo build --release` produce un solo `Retino.exe`, che usa il Windows App Runtime 2 già
-installato. Pescatore lo cerca in `..\Retino\Retino.exe` accanto alla sua cartella
-(per esempio `C:\Bin\Pescatore` e `C:\Bin\Retino`) o nella sua stessa cartella.
+installato. Va nella stessa cartella di Pescatore (per esempio `C:\Bin\Rustbox`), che lo cerca lì.
