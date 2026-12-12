@@ -1,16 +1,19 @@
 //! Retino: sfoglia fumetti in CBR/CBZ o in cartelle di immagini.
 //! Pescatore lo apre quando si sceglie un fumetto in «Completati».
+//! La finestra per Windows è in `finestra.rs`, quella per Mac in `mac/`; album e segnalibri sono comuni.
 
 // Nella versione finale niente finestra nera del terminale.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 mod album;
 #[cfg(windows)]
 mod finestra;
 #[cfg(windows)]
 mod impostazioni;
-#[cfg(windows)]
+#[cfg(target_os = "macos")]
+mod mac;
+#[cfg(any(windows, target_os = "macos"))]
 mod segnalibri;
 #[cfg(windows)]
 mod sistema;
@@ -22,7 +25,12 @@ fn main() {
     finestra::avvia();
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
 fn main() {
-    eprintln!("Retino esiste solo per Windows.");
+    mac::avvia();
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+fn main() {
+    eprintln!("Retino esiste solo per Windows e per Mac.");
 }

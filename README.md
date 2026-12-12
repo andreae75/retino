@@ -1,6 +1,6 @@
 # Retino
 
-Visualizzatore di fumetti per Windows (WinUI 3, scritto in Rust con `windows-reactor`).
+Visualizzatore di fumetti per Windows (WinUI 3, scritto in Rust con `windows-reactor`) e per Mac (AppKit).
 Lavora insieme a [Pescatore](https://github.com/andreae75/pescatore): un clic su una copertina
 in «Completati», o su «Leggi» in una scheda finita, apre il fumetto qui.
 
@@ -42,3 +42,18 @@ Senza il file vale `true`; con `false` ogni fumetto si apre in una finestra sua.
 
 `cargo build --release` produce un solo `Retino.exe`, che usa il Windows App Runtime 2 già
 installato. Va nella stessa cartella di Pescatore (per esempio `C:\Bin\Rustbox`), che lo cerca lì.
+
+## Sul Mac
+
+La stessa finestra in versione nativa (AppKit), con le parti comuni di [rustbox](https://github.com/andreae75/rustbox):
+
+```
+macos/crea-app.sh
+```
+
+compila e mette `Retino.app` in `~/Applications/Rustbox`, dove la trova Pescatore. Un fumetto si apre trascinandolo
+sulla finestra o sull'icona nel Dock, con ⌘O o con «Apri con» nel Finder (CBZ, CBR, cartelle e immagini). Sul Mac
+c'è sempre una copia sola: i fumetti aperti dopo vanno nella finestra già aperta.
+
+Comandi in più rispetto a Windows: pizzico sul trackpad per ingrandire, ⌃⌘F per lo schermo intero, ⌫ per il
+Cestino, trascinamento della pagina ingrandita. I segnalibri sono in `~/Library/Application Support/retino/segnalibri.txt`.
