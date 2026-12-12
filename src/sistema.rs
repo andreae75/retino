@@ -2,7 +2,7 @@
 //! l'icona della finestra, frecce e rotella del mouse, i file trascinati, lo schermo intero.
 
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicI32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::sync::{Mutex, OnceLock, mpsc};
 
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
@@ -11,18 +11,20 @@ use windows::Win32::Graphics::Gdi::{
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::GetCurrentThreadId;
+use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetKeyState, VIRTUAL_KEY, VK_CONTROL, VK_DELETE, VK_DOWN, VK_END, VK_ESCAPE, VK_F11, VK_HOME,
-    VK_LEFT, VK_NEXT, VK_PRIOR, VK_RETURN, VK_RIGHT, VK_UP,
+    GetKeyState, VIRTUAL_KEY, VK_ADD, VK_CONTROL, VK_DELETE, VK_DOWN, VK_END, VK_ESCAPE, VK_F11,
+    VK_HOME, VK_LEFT, VK_NEXT, VK_NUMPAD0, VK_OEM_MINUS, VK_OEM_PLUS, VK_PRIOR, VK_RETURN,
+    VK_RIGHT, VK_SUBTRACT, VK_UP,
 };
 use windows::Win32::UI::Shell::{DragAcceptFiles, DragFinish, DragQueryFileW, HDROP};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, EnumChildWindows, EnumThreadWindows, GWL_STYLE, GetSystemMetrics,
-    GetWindowLongPtrW, GetWindowRect, HWND_TOP, ICON_BIG, ICON_SMALL, IMAGE_ICON, IsWindowVisible,
-    LR_SHARED, LoadImageW, MSG, PM_REMOVE, SM_CXICON, SM_CXSMICON, SWP_FRAMECHANGED,
-    SWP_NOOWNERZORDER, SendMessageW, SetWindowLongPtrW, SetWindowPos, SetWindowsHookExW,
-    WH_GETMESSAGE, WM_DROPFILES, WM_KEYDOWN, WM_MOUSEWHEEL, WM_NULL, WM_SETICON, WM_SYSKEYDOWN,
-    WS_OVERLAPPEDWINDOW, WS_POPUP,
+    CallNextHookEx, EnumChildWindows, EnumThreadWindows, GWL_STYLE, GetClientRect,
+    GetSystemMetrics, GetWindowLongPtrW, GetWindowRect, HWND_TOP, ICON_BIG, ICON_SMALL, IMAGE_ICON,
+    IsWindowVisible, LR_SHARED, LoadImageW, MSG, PM_REMOVE, SM_CXICON, SM_CXSMICON,
+    SWP_FRAMECHANGED, SWP_NOOWNERZORDER, SendMessageW, SetWindowLongPtrW, SetWindowPos,
+    SetWindowsHookExW, WH_GETMESSAGE, WM_DROPFILES, WM_KEYDOWN, WM_MOUSEWHEEL, WM_NULL, WM_SETICON,
+    WM_SYSKEYDOWN, WS_OVERLAPPEDWINDOW, WS_POPUP,
 };
 use windows::core::{BOOL, PCWSTR};
 
@@ -41,6 +43,32 @@ pub enum Comando {
     Rilasciato(PathBuf),
     /// Canc: nel Cestino, dopo la conferma.
     Cancella,
+    /// Ctrl+rotella, Ctrl+ e Ctrl−; Ctrl+0 torna alla pagina intera.
+    ZoomPiu,
+    ZoomMeno,
+    ZoomVia,
+}
+
+/// Con la pagina ingrandita la rotella da sola la fa scorrere invece di sfogliare.
+static INGRANDITO: AtomicBool = AtomicBool::new(false);
+
+pub fn ingrandito(si: bool) {
+    INGRANDITO.store(si, Ordering::Relaxed);
+}
+
+/// Lo spazio dentro la finestra, in pixel indipendenti dalla scala dello schermo.
+pub fn area() -> Option<(f64, f64)> {
+    let h = finestra()?;
+    let mut r = RECT::default();
+    unsafe {
+        GetClientRect(h, &mut r).ok()?;
+        let scala = GetDpiForWindow(h) as f64 / 96.0;
+        let scala = if scala > 0.0 { scala } else { 1.0 };
+        Some((
+            (r.right - r.left) as f64 / scala,
+            (r.bottom - r.top) as f64 / scala,
+        ))
+    }
 }
 
 /// WinUI non riceve il trascinamento quando gira come amministratore (e con il Controllo
@@ -155,22 +183,31 @@ fn comando(m: &MSG) -> Option<Comando> {
                 VK_F11 => Some(Comando::SchermoIntero),
                 VK_ESCAPE => Some(Comando::Esci),
                 VK_DELETE => Some(Comando::Cancella),
+                VK_OEM_PLUS | VK_ADD if ctrl => Some(Comando::ZoomPiu),
+                VK_OEM_MINUS | VK_SUBTRACT if ctrl => Some(Comando::ZoomMeno),
+                VIRTUAL_KEY(0x30) | VK_NUMPAD0 if ctrl => Some(Comando::ZoomVia),
                 VIRTUAL_KEY(0x4F) if ctrl => Some(Comando::Apri),
                 VIRTUAL_KEY(0x46) if !ctrl => Some(Comando::SchermoIntero),
                 _ => None,
             }
         }
         WM_MOUSEWHEEL => {
+            // Con Ctrl si ingrandisce; da ingrandita la rotella la fa scorrere (ci pensa WinUI).
+            let ctrl = m.wParam.0 & 0x0008 != 0;
+            if !ctrl && INGRANDITO.load(Ordering::Relaxed) {
+                return None;
+            }
             let scatto = (m.wParam.0 >> 16) as u16 as i16 as i32;
             let somma = ROTELLA.fetch_add(scatto, Ordering::Relaxed) + scatto;
             if somma.abs() < 120 {
                 return None;
             }
             ROTELLA.store(0, Ordering::Relaxed);
-            Some(if somma < 0 {
-                Comando::Avanti
-            } else {
-                Comando::Indietro
+            Some(match (ctrl, somma < 0) {
+                (true, true) => Comando::ZoomMeno,
+                (true, false) => Comando::ZoomPiu,
+                (false, true) => Comando::Avanti,
+                (false, false) => Comando::Indietro,
             })
         }
         _ => None,
@@ -197,6 +234,9 @@ unsafe extern "system" fn gancio(codice: i32, wparam: WPARAM, lparam: LPARAM) ->
                     let _ = tx.lock().map(|tx| tx.send(Comando::SchermoIntero));
                 }
             } else if let Some(c) = comando(messaggio) {
+                if messaggio.message == WM_MOUSEWHEEL && messaggio.wParam.0 & 0x0008 != 0 {
+                    messaggio.message = WM_NULL;
+                }
                 if let Some(tx) = INVIA.get() {
                     let _ = tx.lock().map(|tx| tx.send(c));
                 }

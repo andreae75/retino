@@ -36,6 +36,12 @@ struct Retino {
     immagine: Option<EncodedImage>,
     errore: Option<String>,
     intero: bool,
+    /// 1 = la pagina intera nella finestra.
+    zoom: f64,
+    /// Lo spazio della finestra quando si è ingrandito (per misurare la pagina).
+    area: (f64, f64),
+    /// Larghezza e altezza della pagina, lette dall'intestazione dell'immagine.
+    misure: Option<(f64, f64)>,
     /// Il file in attesa di conferma per il Cestino.
     da_cancellare: Option<PathBuf>,
     comandi: Arc<Mutex<mpsc::Receiver<Comando>>>,
@@ -51,6 +57,7 @@ impl Retino {
                     .unwrap_or(0);
                 self.album = Some(album);
                 self.errore = None;
+                self.zooma(1.0);
                 self.vai(pagina);
             }
             Err(e) => self.errore = Some(format!("{e:#}")),
@@ -65,6 +72,9 @@ impl Retino {
         match album.pagina(pagina) {
             Ok(byte) => {
                 self.pagina = pagina;
+                self.misure = imagesize::blob_size(&byte)
+                    .ok()
+                    .map(|m| (m.width as f64, m.height as f64));
                 self.immagine = Some(EncodedImage::new(byte));
                 segnalibri::salva(&album.percorso, pagina);
             }
@@ -90,6 +100,16 @@ impl Retino {
             album.togli(self.pagina);
             self.vai(self.pagina);
         }
+    }
+
+    fn zooma(&mut self, zoom: f64) {
+        let zoom = zoom.clamp(1.0, 8.0);
+        // Vicino a 1 si torna esattamente alla pagina intera.
+        self.zoom = if zoom < 1.05 { 1.0 } else { zoom };
+        if let Some(area) = sistema::area() {
+            self.area = area;
+        }
+        sistema::ingrandito(self.zoom > 1.0);
     }
 
     fn comando(&mut self, c: Comando, contesto: &ComponentContext<Self>) {
@@ -119,6 +139,9 @@ impl Retino {
             }
             Comando::Apri => Self::scegli(contesto),
             Comando::Rilasciato(percorso) => self.apri(percorso),
+            Comando::ZoomPiu => self.zooma(self.zoom * 1.25),
+            Comando::ZoomMeno => self.zooma(self.zoom / 1.25),
+            Comando::ZoomVia => self.zooma(1.0),
             Comando::Cancella => {
                 self.da_cancellare = self
                     .album
@@ -209,6 +232,29 @@ impl Retino {
                 ))
                 .into();
         };
+        if let (true, Some((larga, alta))) = (self.zoom > 1.0, self.misure) {
+            // La pagina intera starebbe in questo spazio; ingrandita si scorre con la rotella o le barre.
+            let barra = if self.intero { 0.0 } else { 48.0 };
+            let (w, h) = (self.area.0, (self.area.1 - barra).max(100.0));
+            let scala = (w / larga).min(h / alta) * self.zoom;
+            let vista_pagina: View = ScrollViewer::new()
+                .horizontal_scroll_bar_visibility(ScrollBarVisibility::Auto)
+                .vertical_scroll_bar_visibility(ScrollBarVisibility::Auto)
+                .content(
+                    Image::new()
+                        .source_data(immagine.clone())
+                        .stretch(Stretch::Fill)
+                        .width(larga * scala)
+                        .height(alta * scala)
+                        .horizontal_alignment(HorizontalAlignment::Center)
+                        .vertical_alignment(VerticalAlignment::Center),
+                )
+                .into();
+            // Una chiave per pagina: la pagina nuova riparte dall'alto.
+            return Grid::new()
+                .keyed_children([(self.pagina as u64, vista_pagina)])
+                .into();
+        }
         // Due metà invisibili sopra la pagina: a sinistra si torna indietro, a destra si va avanti.
         let meta = |c: Comando, colonna: i32| {
             Border::new()
@@ -233,6 +279,12 @@ impl Retino {
 
     fn barra(&self, vista: &mut ViewContext<Self>) -> View {
         let posizione = match &self.album {
+            Some(a) if self.zoom > 1.0 => format!(
+                "{} / {} · {:.0}%",
+                self.pagina + 1,
+                a.quante(),
+                self.zoom * 100.0
+            ),
             Some(a) => format!("{} / {}", self.pagina + 1, a.quante()),
             None => String::new(),
         };
@@ -325,6 +377,9 @@ impl Component for Retino {
             errore: None,
             intero: false,
             da_cancellare: None,
+            zoom: 1.0,
+            area: (820.0, 980.0),
+            misure: None,
             comandi,
         };
         if let Some(percorso) = std::env::args_os().nth(1) {
