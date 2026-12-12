@@ -108,6 +108,25 @@ impl Album {
         })
     }
 
+    /// Un archivio si cancella tutto; da una cartella si cancella solo la pagina che si guarda.
+    pub fn da_cancellare(&self, pagina: usize) -> Option<PathBuf> {
+        match self.fonte {
+            Fonte::Zip(_) => Some(self.percorso.clone()),
+            Fonte::Cartella => self.pagine.get(pagina).map(PathBuf::from),
+        }
+    }
+
+    pub fn e_archivio(&self) -> bool {
+        matches!(self.fonte, Fonte::Zip(_))
+    }
+
+    /// Toglie dall'elenco una pagina appena cancellata.
+    pub fn togli(&mut self, pagina: usize) {
+        if pagina < self.pagine.len() {
+            self.pagine.remove(pagina);
+        }
+    }
+
     pub fn quante(&self) -> usize {
         self.pagine.len()
     }

@@ -21,6 +21,7 @@ con il Controllo account utente spento, quando WinUI da solo non riceve il trasc
 | Pagina precedente | ←, ↑, PagSu, rotella in su, clic sulla metà sinistra |
 | Prima / ultima pagina | Home / Fine |
 | Schermo intero | Alt+Invio, F11 o F; Esc per uscire |
+| Nel Cestino, dopo la conferma | Canc: il fumetto intero se è un CBR/CBZ, la pagina che si guarda se è una cartella |
 
 Riapre ogni fumetto dall'ultima pagina letta (`%APPDATA%\retino\segnalibri.txt`).
 

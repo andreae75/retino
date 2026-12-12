@@ -12,8 +12,8 @@ use windows::Win32::Graphics::Gdi::{
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetKeyState, VIRTUAL_KEY, VK_CONTROL, VK_DOWN, VK_END, VK_ESCAPE, VK_F11, VK_HOME, VK_LEFT,
-    VK_NEXT, VK_PRIOR, VK_RETURN, VK_RIGHT, VK_UP,
+    GetKeyState, VIRTUAL_KEY, VK_CONTROL, VK_DELETE, VK_DOWN, VK_END, VK_ESCAPE, VK_F11, VK_HOME,
+    VK_LEFT, VK_NEXT, VK_PRIOR, VK_RETURN, VK_RIGHT, VK_UP,
 };
 use windows::Win32::UI::Shell::{DragAcceptFiles, DragFinish, DragQueryFileW, HDROP};
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -39,6 +39,8 @@ pub enum Comando {
     Apri,
     /// Un file o una cartella trascinati sulla finestra.
     Rilasciato(PathBuf),
+    /// Canc: nel Cestino, dopo la conferma.
+    Cancella,
 }
 
 /// WinUI non riceve il trascinamento quando gira come amministratore (e con il Controllo
@@ -152,6 +154,7 @@ fn comando(m: &MSG) -> Option<Comando> {
                 VK_END => Some(Comando::Ultima),
                 VK_F11 => Some(Comando::SchermoIntero),
                 VK_ESCAPE => Some(Comando::Esci),
+                VK_DELETE => Some(Comando::Cancella),
                 VIRTUAL_KEY(0x4F) if ctrl => Some(Comando::Apri),
                 VIRTUAL_KEY(0x46) if !ctrl => Some(Comando::SchermoIntero),
                 _ => None,

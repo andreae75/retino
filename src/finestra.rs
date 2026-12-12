@@ -25,6 +25,8 @@ enum Messaggio {
     Scelto(Option<PathBuf>),
     Rilasciato(DroppedData),
     ChiudiErrore,
+    /// La risposta alla domanda «spostare nel Cestino?».
+    Conferma(ContentDialogResult),
 }
 
 struct Retino {
@@ -34,6 +36,8 @@ struct Retino {
     immagine: Option<EncodedImage>,
     errore: Option<String>,
     intero: bool,
+    /// Il file in attesa di conferma per il Cestino.
+    da_cancellare: Option<PathBuf>,
     comandi: Arc<Mutex<mpsc::Receiver<Comando>>>,
 }
 
@@ -68,7 +72,31 @@ impl Retino {
         }
     }
 
+    /// Nel Cestino, così si può recuperare. Un fumetto intero chiude la vista;
+    /// una pagina di una cartella lascia il posto alla successiva.
+    fn cancella(&mut self, file: PathBuf) {
+        if let Err(e) = trash::delete(&file) {
+            self.errore = Some(format!("Non riesco a spostarlo nel Cestino: {e}"));
+            return;
+        }
+        let Some(album) = &mut self.album else {
+            return;
+        };
+        if album.e_archivio() || album.quante() == 1 {
+            self.album = None;
+            self.immagine = None;
+            self.pagina = 0;
+        } else {
+            album.togli(self.pagina);
+            self.vai(self.pagina);
+        }
+    }
+
     fn comando(&mut self, c: Comando, contesto: &ComponentContext<Self>) {
+        // Con la domanda aperta i tasti non devono sfogliare dietro di lei.
+        if self.da_cancellare.is_some() {
+            return;
+        }
         match c {
             Comando::Avanti => {
                 let ultima = self.album.as_ref().map_or(0, |a| a.quante() - 1);
@@ -91,6 +119,12 @@ impl Retino {
             }
             Comando::Apri => Self::scegli(contesto),
             Comando::Rilasciato(percorso) => self.apri(percorso),
+            Comando::Cancella => {
+                self.da_cancellare = self
+                    .album
+                    .as_ref()
+                    .and_then(|a| a.da_cancellare(self.pagina));
+            }
         }
     }
 
@@ -115,6 +149,30 @@ impl Retino {
                     .pick_file(),
             )
         });
+    }
+
+    fn domanda(&self, vista: &mut ViewContext<Self>) -> View {
+        let cosa = self.da_cancellare.as_ref().map_or(String::new(), |f| {
+            let nome = f.file_name().unwrap_or_default().to_string_lossy();
+            if self.album.as_ref().is_some_and(Album::e_archivio) {
+                format!("Il fumetto «{nome}» va nel Cestino.")
+            } else {
+                format!("La pagina «{nome}» va nel Cestino.")
+            }
+        });
+        ContentDialog::new()
+            .is_open(self.da_cancellare.is_some())
+            .title("Spostare nel Cestino?")
+            .primary_button_text("Sposta nel Cestino")
+            .close_button_text("Annulla")
+            .on_closed(vista.callback(Messaggio::Conferma))
+            .content(
+                TextBlock::new()
+                    .text(format!("{cosa}\nSi può recuperare dal Cestino."))
+                    .text_wrapping(TextWrapping::Wrap)
+                    .max_width(380.0),
+            )
+            .into()
     }
 
     fn pulsante(icona: Symbol, descrizione: &str, al_clic: Callback<()>) -> View {
@@ -266,6 +324,7 @@ impl Component for Retino {
             immagine: None,
             errore: None,
             intero: false,
+            da_cancellare: None,
             comandi,
         };
         if let Some(percorso) = std::env::args_os().nth(1) {
@@ -296,6 +355,14 @@ impl Component for Retino {
             }
             Messaggio::Rilasciato(_) => {}
             Messaggio::ChiudiErrore => self.errore = None,
+            Messaggio::Conferma(risposta) => {
+                let Some(file) = self.da_cancellare.take() else {
+                    return;
+                };
+                if risposta == ContentDialogResult::Primary {
+                    self.cancella(file);
+                }
+            }
         }
     }
 
@@ -334,7 +401,7 @@ impl Component for Retino {
             .content(
                 Grid::new()
                     .rows([GridLength::STAR, GridLength::Auto, GridLength::Auto])
-                    .children((self.pagina_vista(vista), errore, barra)),
+                    .children((self.pagina_vista(vista), errore, barra, self.domanda(vista))),
             )
     }
 }
