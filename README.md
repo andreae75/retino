@@ -10,7 +10,8 @@ in «Completati», o su «Leggi» in una scheda finita, apre il fumetto qui.
 - Una cartella di immagini, o un'immagine (allora tutta la sua cartella, partendo da lei).
 - Le pagine sono in ordine naturale: «pagina 2» viene prima di «pagina 10».
 
-Si apre passando il percorso come argomento, trascinando il file nella finestra o con Ctrl+O.
+Si apre passando il percorso come argomento, trascinando il file nella finestra (funziona anche
+con il Controllo account utente spento, quando WinUI da solo non riceve il trascinamento) o con Ctrl+O.
 
 ## Comandi
 
@@ -19,7 +20,7 @@ Si apre passando il percorso come argomento, trascinando il file nella finestra 
 | Pagina successiva | →, ↓, PagGiù, rotella in giù, clic sulla metà destra |
 | Pagina precedente | ←, ↑, PagSu, rotella in su, clic sulla metà sinistra |
 | Prima / ultima pagina | Home / Fine |
-| Schermo intero | F11 o F; Esc per uscire |
+| Schermo intero | Alt+Invio, F11 o F; Esc per uscire |
 
 Riapre ogni fumetto dall'ultima pagina letta (`%APPDATA%\retino\segnalibri.txt`).
 

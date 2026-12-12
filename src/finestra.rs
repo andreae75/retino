@@ -90,6 +90,7 @@ impl Retino {
                 }
             }
             Comando::Apri => Self::scegli(contesto),
+            Comando::Rilasciato(percorso) => self.apri(percorso),
         }
     }
 
@@ -154,7 +155,9 @@ impl Retino {
         let meta = |c: Comando, colonna: i32| {
             Border::new()
                 .background(Color::transparent())
-                .on_pointer_pressed(vista.callback(move |_: PointerEventInfo| Messaggio::Clic(c)))
+                .on_pointer_pressed(
+                    vista.callback(move |_: PointerEventInfo| Messaggio::Clic(c.clone())),
+                )
                 .grid_column(colonna)
         };
         Grid::new()
@@ -279,7 +282,10 @@ impl Component for Retino {
             }
             Messaggio::Clic(c) => self.comando(c, contesto),
             Messaggio::Comando(None) => {}
-            Messaggio::Pronta => sistema::icona(),
+            Messaggio::Pronta => {
+                sistema::icona();
+                sistema::accetta_file();
+            }
             Messaggio::Apri => Self::scegli(contesto),
             Messaggio::Scelto(Some(p)) => self.apri(p),
             Messaggio::Scelto(None) => {}

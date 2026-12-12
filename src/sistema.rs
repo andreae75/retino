@@ -1,6 +1,7 @@
 //! Quello che windows-reactor non offre e chiediamo direttamente a Windows:
-//! l'icona della finestra, frecce e rotella del mouse, lo schermo intero.
+//! l'icona della finestra, frecce e rotella del mouse, i file trascinati, lo schermo intero.
 
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::{Mutex, OnceLock, mpsc};
 
@@ -12,18 +13,20 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetKeyState, VIRTUAL_KEY, VK_CONTROL, VK_DOWN, VK_END, VK_ESCAPE, VK_F11, VK_HOME, VK_LEFT,
-    VK_NEXT, VK_PRIOR, VK_RIGHT, VK_UP,
+    VK_NEXT, VK_PRIOR, VK_RETURN, VK_RIGHT, VK_UP,
 };
+use windows::Win32::UI::Shell::{DragAcceptFiles, DragFinish, DragQueryFileW, HDROP};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, EnumThreadWindows, GWL_STYLE, GetSystemMetrics, GetWindowLongPtrW,
-    GetWindowRect, HWND_TOP, ICON_BIG, ICON_SMALL, IMAGE_ICON, IsWindowVisible, LR_SHARED,
-    LoadImageW, MSG, PM_REMOVE, SM_CXICON, SM_CXSMICON, SWP_FRAMECHANGED, SWP_NOOWNERZORDER,
-    SendMessageW, SetWindowLongPtrW, SetWindowPos, SetWindowsHookExW, WH_GETMESSAGE, WM_KEYDOWN,
-    WM_MOUSEWHEEL, WM_SETICON, WS_OVERLAPPEDWINDOW, WS_POPUP,
+    CallNextHookEx, EnumChildWindows, EnumThreadWindows, GWL_STYLE, GetSystemMetrics,
+    GetWindowLongPtrW, GetWindowRect, HWND_TOP, ICON_BIG, ICON_SMALL, IMAGE_ICON, IsWindowVisible,
+    LR_SHARED, LoadImageW, MSG, PM_REMOVE, SM_CXICON, SM_CXSMICON, SWP_FRAMECHANGED,
+    SWP_NOOWNERZORDER, SendMessageW, SetWindowLongPtrW, SetWindowPos, SetWindowsHookExW,
+    WH_GETMESSAGE, WM_DROPFILES, WM_KEYDOWN, WM_MOUSEWHEEL, WM_NULL, WM_SETICON, WM_SYSKEYDOWN,
+    WS_OVERLAPPEDWINDOW, WS_POPUP,
 };
 use windows::core::{BOOL, PCWSTR};
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Comando {
     Avanti,
     Indietro,
@@ -34,6 +37,38 @@ pub enum Comando {
     Esci,
     /// Ctrl+O.
     Apri,
+    /// Un file o una cartella trascinati sulla finestra.
+    Rilasciato(PathBuf),
+}
+
+/// WinUI non riceve il trascinamento quando gira come amministratore (e con il Controllo
+/// account utente spento ci gira sempre): usiamo il vecchio rilascio di file di Windows,
+/// che arriva come messaggio `WM_DROPFILES` e lo prende `gancio`. Sul thread della finestra.
+pub fn accetta_file() {
+    unsafe extern "system" fn figlia(h: HWND, _: LPARAM) -> BOOL {
+        unsafe { DragAcceptFiles(h, true) };
+        true.into()
+    }
+    unsafe extern "system" fn una(h: HWND, _: LPARAM) -> BOOL {
+        unsafe {
+            DragAcceptFiles(h, true);
+            let _ = EnumChildWindows(Some(h), Some(figlia), LPARAM(0));
+        }
+        true.into()
+    }
+    unsafe {
+        let _ = EnumThreadWindows(GetCurrentThreadId(), Some(una), LPARAM(0));
+    }
+}
+
+/// Il primo file rilasciato; libera la memoria del rilascio.
+unsafe fn rilasciato(rilascio: HDROP) -> Option<PathBuf> {
+    unsafe {
+        let mut nome = vec![0u16; DragQueryFileW(rilascio, 0, None) as usize + 1];
+        let n = DragQueryFileW(rilascio, 0, Some(&mut nome)) as usize;
+        DragFinish(rilascio);
+        (n > 0).then(|| PathBuf::from(String::from_utf16_lossy(&nome[..n])))
+    }
 }
 
 /// La finestra principale di questo thread (quella visibile).
@@ -142,7 +177,23 @@ fn comando(m: &MSG) -> Option<Comando> {
 unsafe extern "system" fn gancio(codice: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     unsafe {
         if codice >= 0 && wparam.0 == PM_REMOVE.0 as usize {
-            if let Some(c) = comando(&*(lparam.0 as *const MSG)) {
+            let messaggio = &mut *(lparam.0 as *mut MSG);
+            if messaggio.message == WM_DROPFILES {
+                // Lo gestiamo noi e lo togliamo alla finestra, che liberebbe il rilascio una seconda volta.
+                let file = rilasciato(HDROP(messaggio.wParam.0 as *mut _));
+                messaggio.message = WM_NULL;
+                if let (Some(f), Some(tx)) = (file, INVIA.get()) {
+                    let _ = tx.lock().map(|tx| tx.send(Comando::Rilasciato(f)));
+                }
+            } else if messaggio.message == WM_SYSKEYDOWN
+                && VIRTUAL_KEY(messaggio.wParam.0 as u16) == VK_RETURN
+            {
+                // Alt+Invio: schermo intero, senza il «ding» di Windows per un tasto di sistema ignorato.
+                messaggio.message = WM_NULL;
+                if let Some(tx) = INVIA.get() {
+                    let _ = tx.lock().map(|tx| tx.send(Comando::SchermoIntero));
+                }
+            } else if let Some(c) = comando(messaggio) {
                 if let Some(tx) = INVIA.get() {
                     let _ = tx.lock().map(|tx| tx.send(c));
                 }
