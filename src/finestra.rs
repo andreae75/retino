@@ -399,6 +399,11 @@ impl Component for Retino {
             Messaggio::Pronta => {
                 sistema::icona();
                 sistema::accetta_file();
+                crate::unica::aggancia(|file| {
+                    if let Some(f) = file.into_iter().next() {
+                        sistema::invia(Comando::Rilasciato(f.into()));
+                    }
+                });
             }
             Messaggio::Apri => Self::scegli(contesto),
             Messaggio::Scelto(Some(p)) => self.apri(p),
@@ -462,6 +467,16 @@ impl Component for Retino {
 }
 
 pub fn avvia() {
+    if crate::impostazioni::Impostazioni::carica().una_copia {
+        let file: Vec<String> = std::env::args_os()
+            .skip(1)
+            .take(1)
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect();
+        if crate::unica::passata_a_quella_aperta(&file) {
+            return;
+        }
+    }
     if let Err(e) = App::run_component::<Retino>(()) {
         eprintln!("Impossibile aprire la finestra: {e}");
     }

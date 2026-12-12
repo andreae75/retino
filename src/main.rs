@@ -9,9 +9,13 @@ mod album;
 #[cfg(windows)]
 mod finestra;
 #[cfg(windows)]
+mod impostazioni;
+#[cfg(windows)]
 mod segnalibri;
 #[cfg(windows)]
 mod sistema;
+#[cfg(windows)]
+mod unica;
 
 #[cfg(windows)]
 fn main() {

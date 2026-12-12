@@ -28,6 +28,16 @@ con il Controllo account utente spento, quando WinUI da solo non riceve il trasc
 
 Riapre ogni fumetto dall'ultima pagina letta (`%APPDATA%\retino\segnalibri.txt`).
 
+## Impostazioni
+
+`%APPDATA%\retino\impostazioni.ini`:
+
+```ini
+una_copia=true   ; solo una copia aperta: un fumetto aperto da Esplora file va nella finestra già aperta
+```
+
+Senza il file vale `true`; con `false` ogni fumetto si apre in una finestra sua.
+
 ## Installazione
 
 `cargo build --release` produce un solo `Retino.exe`, che usa il Windows App Runtime 2 già

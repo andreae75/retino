@@ -160,6 +160,13 @@ static INVIA: OnceLock<Mutex<mpsc::Sender<Comando>>> = OnceLock::new();
 /// La rotella dei touchpad manda tanti scatti piccoli: una pagina ogni scatto intero (120).
 static ROTELLA: AtomicI32 = AtomicI32::new(0);
 
+/// Manda un comando alla finestra come se venisse dalla tastiera (per i fumetti degli altri avvii).
+pub fn invia(c: Comando) {
+    if let Some(tx) = INVIA.get() {
+        let _ = tx.lock().map(|tx| tx.send(c));
+    }
+}
+
 /// Guarda i messaggi di tastiera e rotella del thread della finestra, senza toglierli a nessuno.
 /// Va chiamata sul thread della finestra; i comandi arrivano dal canale.
 pub fn ascolta() -> mpsc::Receiver<Comando> {
