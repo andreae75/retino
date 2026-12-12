@@ -1,0 +1,214 @@
+//! Quello che windows-reactor non offre e chiediamo direttamente a Windows:
+//! l'icona della finestra, frecce e rotella del mouse, lo schermo intero.
+
+use std::sync::atomic::{AtomicI32, Ordering};
+use std::sync::{Mutex, OnceLock, mpsc};
+
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
+use windows::Win32::Graphics::Gdi::{
+    GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
+};
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::Threading::GetCurrentThreadId;
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    GetKeyState, VIRTUAL_KEY, VK_CONTROL, VK_DOWN, VK_END, VK_ESCAPE, VK_F11, VK_HOME, VK_LEFT,
+    VK_NEXT, VK_PRIOR, VK_RIGHT, VK_UP,
+};
+use windows::Win32::UI::WindowsAndMessaging::{
+    CallNextHookEx, EnumThreadWindows, GWL_STYLE, GetSystemMetrics, GetWindowLongPtrW,
+    GetWindowRect, HWND_TOP, ICON_BIG, ICON_SMALL, IMAGE_ICON, IsWindowVisible, LR_SHARED,
+    LoadImageW, MSG, PM_REMOVE, SM_CXICON, SM_CXSMICON, SWP_FRAMECHANGED, SWP_NOOWNERZORDER,
+    SendMessageW, SetWindowLongPtrW, SetWindowPos, SetWindowsHookExW, WH_GETMESSAGE, WM_KEYDOWN,
+    WM_MOUSEWHEEL, WM_SETICON, WS_OVERLAPPEDWINDOW, WS_POPUP,
+};
+use windows::core::{BOOL, PCWSTR};
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Comando {
+    Avanti,
+    Indietro,
+    Prima,
+    Ultima,
+    SchermoIntero,
+    /// Esc: esce dallo schermo intero.
+    Esci,
+    /// Ctrl+O.
+    Apri,
+}
+
+/// La finestra principale di questo thread (quella visibile).
+fn finestra() -> Option<HWND> {
+    unsafe extern "system" fn una(h: HWND, trovata: LPARAM) -> BOOL {
+        unsafe {
+            if IsWindowVisible(h).as_bool() {
+                *(trovata.0 as *mut Option<HWND>) = Some(h);
+                return false.into();
+            }
+        }
+        true.into()
+    }
+    let mut trovata: Option<HWND> = None;
+    unsafe {
+        let _ = EnumThreadWindows(
+            GetCurrentThreadId(),
+            Some(una),
+            LPARAM(&mut trovata as *mut _ as isize),
+        );
+    }
+    trovata
+}
+
+/// L'icona dentro l'eseguibile (la mette `build.rs` con il numero 1), a ogni finestra del thread.
+pub fn icona() {
+    unsafe extern "system" fn a_una(h: HWND, _: LPARAM) -> BOOL {
+        unsafe {
+            let Ok(modulo) = GetModuleHandleW(None) else {
+                return false.into();
+            };
+            for (tipo, misura) in [(ICON_SMALL, SM_CXSMICON), (ICON_BIG, SM_CXICON)] {
+                let lato = GetSystemMetrics(misura);
+                if let Ok(icona) = LoadImageW(
+                    Some(modulo.into()),
+                    PCWSTR(1 as *const u16),
+                    IMAGE_ICON,
+                    lato,
+                    lato,
+                    LR_SHARED,
+                ) {
+                    SendMessageW(
+                        h,
+                        WM_SETICON,
+                        Some(WPARAM(tipo as usize)),
+                        Some(LPARAM(icona.0 as isize)),
+                    );
+                }
+            }
+        }
+        true.into()
+    }
+    unsafe {
+        let _ = EnumThreadWindows(GetCurrentThreadId(), Some(a_una), LPARAM(0));
+    }
+}
+
+static INVIA: OnceLock<Mutex<mpsc::Sender<Comando>>> = OnceLock::new();
+/// La rotella dei touchpad manda tanti scatti piccoli: una pagina ogni scatto intero (120).
+static ROTELLA: AtomicI32 = AtomicI32::new(0);
+
+/// Guarda i messaggi di tastiera e rotella del thread della finestra, senza toglierli a nessuno.
+/// Va chiamata sul thread della finestra; i comandi arrivano dal canale.
+pub fn ascolta() -> mpsc::Receiver<Comando> {
+    let (tx, rx) = mpsc::channel();
+    let _ = INVIA.set(Mutex::new(tx));
+    unsafe {
+        let _ = SetWindowsHookExW(WH_GETMESSAGE, Some(gancio), None, GetCurrentThreadId());
+    }
+    rx
+}
+
+fn comando(m: &MSG) -> Option<Comando> {
+    match m.message {
+        WM_KEYDOWN => {
+            let ctrl = unsafe { GetKeyState(VK_CONTROL.0 as i32) } < 0;
+            match VIRTUAL_KEY(m.wParam.0 as u16) {
+                VK_RIGHT | VK_DOWN | VK_NEXT => Some(Comando::Avanti),
+                VK_LEFT | VK_UP | VK_PRIOR => Some(Comando::Indietro),
+                VK_HOME => Some(Comando::Prima),
+                VK_END => Some(Comando::Ultima),
+                VK_F11 => Some(Comando::SchermoIntero),
+                VK_ESCAPE => Some(Comando::Esci),
+                VIRTUAL_KEY(0x4F) if ctrl => Some(Comando::Apri),
+                VIRTUAL_KEY(0x46) if !ctrl => Some(Comando::SchermoIntero),
+                _ => None,
+            }
+        }
+        WM_MOUSEWHEEL => {
+            let scatto = (m.wParam.0 >> 16) as u16 as i16 as i32;
+            let somma = ROTELLA.fetch_add(scatto, Ordering::Relaxed) + scatto;
+            if somma.abs() < 120 {
+                return None;
+            }
+            ROTELLA.store(0, Ordering::Relaxed);
+            Some(if somma < 0 {
+                Comando::Avanti
+            } else {
+                Comando::Indietro
+            })
+        }
+        _ => None,
+    }
+}
+
+unsafe extern "system" fn gancio(codice: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    unsafe {
+        if codice >= 0 && wparam.0 == PM_REMOVE.0 as usize {
+            if let Some(c) = comando(&*(lparam.0 as *const MSG)) {
+                if let Some(tx) = INVIA.get() {
+                    let _ = tx.lock().map(|tx| tx.send(c));
+                }
+            }
+        }
+        CallNextHookEx(None, codice, wparam, lparam)
+    }
+}
+
+/// Stile e posizione di prima, per tornare indietro.
+static PRIMA: Mutex<Option<(isize, RECT)>> = Mutex::new(None);
+
+/// Schermo intero sì o no; restituisce come è rimasta. Sul thread della finestra.
+pub fn schermo_intero(si: bool) -> bool {
+    let Some(h) = finestra() else { return false };
+    let mut prima = PRIMA.lock().unwrap_or_else(|e| e.into_inner());
+    unsafe {
+        match (si, prima.take()) {
+            (true, None) => {
+                let stile = GetWindowLongPtrW(h, GWL_STYLE);
+                let mut r = RECT::default();
+                let _ = GetWindowRect(h, &mut r);
+                let schermo = MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST);
+                let mut info = MONITORINFO {
+                    cbSize: size_of::<MONITORINFO>() as u32,
+                    ..Default::default()
+                };
+                if !GetMonitorInfoW(schermo, &mut info).as_bool() {
+                    return false;
+                }
+                *prima = Some((stile, r));
+                SetWindowLongPtrW(
+                    h,
+                    GWL_STYLE,
+                    (stile & !(WS_OVERLAPPEDWINDOW.0 as isize)) | WS_POPUP.0 as isize,
+                );
+                let m = info.rcMonitor;
+                let _ = SetWindowPos(
+                    h,
+                    Some(HWND_TOP),
+                    m.left,
+                    m.top,
+                    m.right - m.left,
+                    m.bottom - m.top,
+                    SWP_FRAMECHANGED | SWP_NOOWNERZORDER,
+                );
+                true
+            }
+            (false, Some((stile, r))) => {
+                SetWindowLongPtrW(h, GWL_STYLE, stile);
+                let _ = SetWindowPos(
+                    h,
+                    None,
+                    r.left,
+                    r.top,
+                    r.right - r.left,
+                    r.bottom - r.top,
+                    SWP_FRAMECHANGED | SWP_NOOWNERZORDER,
+                );
+                false
+            }
+            (_, stato) => {
+                let era = stato.is_some();
+                *prima = stato;
+                era
+            }
+        }
+    }
+}

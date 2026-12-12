@@ -1,0 +1,30 @@
+# Retino
+
+Visualizzatore di fumetti per Windows (WinUI 3, scritto in Rust con `windows-reactor`).
+Lavora insieme a [Pescatore](https://github.com/andreae75/pescatore): un clic su una copertina
+in «Completati», o su «Leggi» in una scheda finita, apre il fumetto qui.
+
+## Cosa apre
+
+- CBR e CBZ in formato ZIP (quelli di Pescatore lo sono); i CBR in formato RAR non ancora.
+- Una cartella di immagini, o un'immagine (allora tutta la sua cartella, partendo da lei).
+- Le pagine sono in ordine naturale: «pagina 2» viene prima di «pagina 10».
+
+Si apre passando il percorso come argomento, trascinando il file nella finestra o con Ctrl+O.
+
+## Comandi
+
+| Azione | Come |
+| --- | --- |
+| Pagina successiva | →, ↓, PagGiù, rotella in giù, clic sulla metà destra |
+| Pagina precedente | ←, ↑, PagSu, rotella in su, clic sulla metà sinistra |
+| Prima / ultima pagina | Home / Fine |
+| Schermo intero | F11 o F; Esc per uscire |
+
+Riapre ogni fumetto dall'ultima pagina letta (`%APPDATA%\retino\segnalibri.txt`).
+
+## Installazione
+
+`cargo build --release` produce un solo `Retino.exe`, che usa il Windows App Runtime 2 già
+installato. Pescatore lo cerca in `..\Retino\Retino.exe` accanto alla sua cartella
+(per esempio `C:\Bin\Pescatore` e `C:\Bin\Retino`) o nella sua stessa cartella.

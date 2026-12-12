@@ -1,0 +1,340 @@
+//! La finestra: la pagina al centro, i comandi in una barra in fondo.
+//! Clic a sinistra o a destra della pagina, frecce, PagSu/PagGiù e rotella per sfogliare;
+//! F11 (o F) per lo schermo intero, Esc per uscirne.
+
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, mpsc};
+use std::time::Duration;
+
+use windows_reactor::*;
+
+use crate::album::Album;
+use crate::segnalibri;
+use crate::sistema::{self, Comando};
+
+const SFONDO: Color = Color::argb(255, 18, 18, 18);
+
+#[derive(Clone)]
+enum Messaggio {
+    /// Dalla tastiera o dalla rotella; `None` se l'ascolto è finito.
+    Comando(Option<Comando>),
+    /// Lo stesso comando, da un clic nella finestra.
+    Clic(Comando),
+    Pronta,
+    Apri,
+    Scelto(Option<PathBuf>),
+    Rilasciato(DroppedData),
+    ChiudiErrore,
+}
+
+struct Retino {
+    album: Option<Album>,
+    /// Da 0.
+    pagina: usize,
+    immagine: Option<EncodedImage>,
+    errore: Option<String>,
+    intero: bool,
+    comandi: Arc<Mutex<mpsc::Receiver<Comando>>>,
+}
+
+impl Retino {
+    fn apri(&mut self, percorso: PathBuf) {
+        match Album::apri(&percorso) {
+            Ok((album, scelta)) => {
+                // Si riprende da dove si era rimasti, se non si è scelta una pagina precisa.
+                let pagina = scelta
+                    .or_else(|| segnalibri::leggi(&album.percorso))
+                    .unwrap_or(0);
+                self.album = Some(album);
+                self.errore = None;
+                self.vai(pagina);
+            }
+            Err(e) => self.errore = Some(format!("{e:#}")),
+        }
+    }
+
+    fn vai(&mut self, pagina: usize) {
+        let Some(album) = &mut self.album else {
+            return;
+        };
+        let pagina = pagina.min(album.quante() - 1);
+        match album.pagina(pagina) {
+            Ok(byte) => {
+                self.pagina = pagina;
+                self.immagine = Some(EncodedImage::new(byte));
+                segnalibri::salva(&album.percorso, pagina);
+            }
+            Err(e) => self.errore = Some(format!("Pagina {}: {e:#}", pagina + 1)),
+        }
+    }
+
+    fn comando(&mut self, c: Comando, contesto: &ComponentContext<Self>) {
+        match c {
+            Comando::Avanti => {
+                let ultima = self.album.as_ref().map_or(0, |a| a.quante() - 1);
+                if self.pagina < ultima {
+                    self.vai(self.pagina + 1);
+                }
+            }
+            Comando::Indietro => {
+                if self.pagina > 0 {
+                    self.vai(self.pagina - 1);
+                }
+            }
+            Comando::Prima => self.vai(0),
+            Comando::Ultima => self.vai(usize::MAX),
+            Comando::SchermoIntero => self.intero = sistema::schermo_intero(!self.intero),
+            Comando::Esci => {
+                if self.intero {
+                    self.intero = sistema::schermo_intero(false);
+                }
+            }
+            Comando::Apri => Self::scegli(contesto),
+        }
+    }
+
+    /// Aspetta il prossimo comando su un altro thread; ne arriva uno per giro.
+    fn aspetta(contesto: &ComponentContext<Self>, comandi: &Arc<Mutex<mpsc::Receiver<Comando>>>) {
+        let comandi = comandi.clone();
+        contesto.spawn_background(move |_| {
+            Messaggio::Comando(comandi.lock().ok().and_then(|rx| rx.recv().ok()))
+        });
+    }
+
+    // La finestra di scelta gira su un altro thread: dentro il ciclo della finestra la farebbe rientrare in sé stessa.
+    fn scegli(contesto: &ComponentContext<Self>) {
+        contesto.spawn_background(|_| {
+            Messaggio::Scelto(
+                rfd::FileDialog::new()
+                    .set_title("Apri un fumetto")
+                    .add_filter(
+                        "Fumetti e immagini",
+                        &["cbz", "cbr", "zip", "jpg", "jpeg", "png", "webp", "gif"],
+                    )
+                    .pick_file(),
+            )
+        });
+    }
+
+    fn pulsante(icona: Symbol, descrizione: &str, al_clic: Callback<()>) -> View {
+        Button::new()
+            .style(ButtonStyle::Subtle)
+            .on_click(al_clic)
+            .automation_name(descrizione)
+            .content(SymbolIcon::new().symbol(icona))
+            .tooltip(descrizione)
+    }
+
+    fn pagina_vista(&self, vista: &mut ViewContext<Self>) -> View {
+        let Some(immagine) = &self.immagine else {
+            return StackPanel::new()
+                .spacing(12.0)
+                .horizontal_alignment(HorizontalAlignment::Center)
+                .vertical_alignment(VerticalAlignment::Center)
+                .children((
+                    TextBlock::new()
+                        .text("Trascina qui un fumetto")
+                        .font_size(22.0)
+                        .font_weight(FontWeight::SEMI_BOLD)
+                        .foreground(Color::argb(255, 240, 240, 240))
+                        .horizontal_alignment(HorizontalAlignment::Center),
+                    TextBlock::new()
+                        .text("CBR o CBZ, una cartella di immagini o un'immagine.")
+                        .foreground(Color::argb(255, 190, 190, 190))
+                        .horizontal_alignment(HorizontalAlignment::Center),
+                    Button::new()
+                        .style(ButtonStyle::Accent)
+                        .on_click(vista.message(Messaggio::Apri))
+                        .horizontal_alignment(HorizontalAlignment::Center)
+                        .content("Apri un fumetto…"),
+                ))
+                .into();
+        };
+        // Due metà invisibili sopra la pagina: a sinistra si torna indietro, a destra si va avanti.
+        let meta = |c: Comando, colonna: i32| {
+            Border::new()
+                .background(Color::transparent())
+                .on_pointer_pressed(vista.callback(move |_: PointerEventInfo| Messaggio::Clic(c)))
+                .grid_column(colonna)
+        };
+        Grid::new()
+            .columns([GridLength::STAR, GridLength::STAR])
+            .children((
+                Image::new()
+                    .source_data(immagine.clone())
+                    .stretch(Stretch::Uniform)
+                    .grid_column_span(2),
+                meta(Comando::Indietro, 0),
+                meta(Comando::Avanti, 1),
+            ))
+            .into()
+    }
+
+    fn barra(&self, vista: &mut ViewContext<Self>) -> View {
+        let posizione = match &self.album {
+            Some(a) => format!("{} / {}", self.pagina + 1, a.quante()),
+            None => String::new(),
+        };
+        let cmd = |c: Comando| vista.message(Messaggio::Clic(c));
+        Border::new()
+            .grid_row(2)
+            .background(ThemeBrush::SolidBackground)
+            .padding(Thickness::new(8.0, 4.0, 8.0, 4.0))
+            .content(
+                Grid::new()
+                    .columns([GridLength::STAR, GridLength::Auto, GridLength::STAR])
+                    .children((
+                        StackPanel::new()
+                            .orientation(Orientation::Horizontal)
+                            .vertical_alignment(VerticalAlignment::Center)
+                            .children((
+                                Self::pulsante(
+                                    Symbol::OpenFile,
+                                    "Apri un fumetto (Ctrl+O)",
+                                    vista.message(Messaggio::Apri),
+                                ),
+                                TextBlock::new()
+                                    .text(self.album.as_ref().map_or("", |a| a.titolo.as_str()))
+                                    .vertical_alignment(VerticalAlignment::Center)
+                                    .margin(Thickness::new(8.0, 0.0, 0.0, 0.0))
+                                    .text_trimming(TextTrimming::CharacterEllipsis)
+                                    .max_lines(1)
+                                    .max_width(300.0),
+                            )),
+                        StackPanel::new()
+                            .orientation(Orientation::Horizontal)
+                            .grid_column(1)
+                            .spacing(4.0)
+                            .children((
+                                Self::pulsante(
+                                    Symbol::Previous,
+                                    "Prima pagina (Home)",
+                                    cmd(Comando::Prima),
+                                ),
+                                Self::pulsante(
+                                    Symbol::Back,
+                                    "Pagina precedente (←)",
+                                    cmd(Comando::Indietro),
+                                ),
+                                TextBlock::new()
+                                    .text(posizione)
+                                    .margin(Thickness::new(8.0, 0.0, 8.0, 0.0))
+                                    .vertical_alignment(VerticalAlignment::Center),
+                                Self::pulsante(
+                                    Symbol::Forward,
+                                    "Pagina successiva (→)",
+                                    cmd(Comando::Avanti),
+                                ),
+                                Self::pulsante(
+                                    Symbol::Next,
+                                    "Ultima pagina (Fine)",
+                                    cmd(Comando::Ultima),
+                                ),
+                            )),
+                        StackPanel::new()
+                            .orientation(Orientation::Horizontal)
+                            .horizontal_alignment(HorizontalAlignment::Right)
+                            .grid_column(2)
+                            .children((Self::pulsante(
+                                Symbol::FullScreen,
+                                "Schermo intero (F11)",
+                                cmd(Comando::SchermoIntero),
+                            ),)),
+                    )),
+            )
+            .into()
+    }
+}
+
+impl Component for Retino {
+    type Input = ();
+    type Message = Messaggio;
+
+    fn create(_: &(), contesto: &ComponentContext<Self>) -> Self {
+        let comandi = Arc::new(Mutex::new(sistema::ascolta()));
+        Self::aspetta(contesto, &comandi);
+        contesto.spawn_background(|_| {
+            std::thread::sleep(Duration::from_millis(250));
+            Messaggio::Pronta
+        });
+        let mut retino = Retino {
+            album: None,
+            pagina: 0,
+            immagine: None,
+            errore: None,
+            intero: false,
+            comandi,
+        };
+        if let Some(percorso) = std::env::args_os().nth(1) {
+            retino.apri(percorso.into());
+        }
+        retino
+    }
+
+    fn update(&mut self, messaggio: Messaggio, contesto: &ComponentContext<Self>) {
+        match messaggio {
+            Messaggio::Comando(Some(c)) => {
+                self.comando(c, contesto);
+                Self::aspetta(contesto, &self.comandi);
+            }
+            Messaggio::Clic(c) => self.comando(c, contesto),
+            Messaggio::Comando(None) => {}
+            Messaggio::Pronta => sistema::icona(),
+            Messaggio::Apri => Self::scegli(contesto),
+            Messaggio::Scelto(Some(p)) => self.apri(p),
+            Messaggio::Scelto(None) => {}
+            Messaggio::Rilasciato(DroppedData::StorageItems(file)) => {
+                if let Some(f) = file.into_iter().next() {
+                    self.apri(f.path.into());
+                }
+            }
+            Messaggio::Rilasciato(_) => {}
+            Messaggio::ChiudiErrore => self.errore = None,
+        }
+    }
+
+    fn view(&self, _: &(), vista: &mut ViewContext<Self>) -> View {
+        vista.window_title(match &self.album {
+            Some(a) => format!("{} · {}/{} — Retino", a.titolo, self.pagina + 1, a.quante()),
+            None => "Retino".into(),
+        });
+        vista.window_visuals(WindowVisuals::new().client_size(820.0, 980.0));
+
+        let errore: View = match &self.errore {
+            Some(e) => InfoBar::new()
+                .severity(InfoBarSeverity::Error)
+                .title("Non riesco ad aprirlo")
+                .message(e.clone())
+                .is_open(true)
+                .is_closable(true)
+                .on_closed(vista.callback(|_| Messaggio::ChiudiErrore))
+                .grid_row(1)
+                .into(),
+            None => View::empty(),
+        };
+        let barra: View = if self.intero {
+            View::empty()
+        } else {
+            self.barra(vista)
+        };
+
+        Border::new()
+            .background(SFONDO)
+            .drop_policy(
+                DragDropPolicy::new()
+                    .storage_items(DragDropAction::new(DragDropOperation::Copy).caption("Apri")),
+            )
+            .on_drop(vista.callback(Messaggio::Rilasciato))
+            .content(
+                Grid::new()
+                    .rows([GridLength::STAR, GridLength::Auto, GridLength::Auto])
+                    .children((self.pagina_vista(vista), errore, barra)),
+            )
+    }
+}
+
+pub fn avvia() {
+    if let Err(e) = App::run_component::<Retino>(()) {
+        eprintln!("Impossibile aprire la finestra: {e}");
+    }
+}
