@@ -30,13 +30,9 @@ Riapre ogni fumetto dall'ultima pagina letta (`%APPDATA%\retino\segnalibri.txt`)
 
 ## Impostazioni
 
-`%APPDATA%\retino\impostazioni.ini`:
-
-```ini
-una_copia=true   ; solo una copia aperta: un fumetto aperto da Esplora file va nella finestra già aperta
-```
-
-Senza il file vale `true`; con `false` ogni fumetto si apre in una finestra sua.
+Stanno in Plancia, il pannello di Rustbox: l'icona con l'ingranaggio in basso a destra la apre
+alla pagina di Retino. «Riprendi dalla pagina dove eri rimasto» e «solo una copia aperta»
+(un fumetto aperto da Esplora file va nella finestra già aperta).
 
 ## Installazione
 

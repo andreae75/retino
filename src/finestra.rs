@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
 
+use rustbox::impostazioni::{Ini, una_copia};
 use windows_reactor::*;
 
 use crate::album::Album;
@@ -25,6 +26,8 @@ enum Messaggio {
     Scelto(Option<PathBuf>),
     Rilasciato(DroppedData),
     ChiudiErrore,
+    /// L'icona delle impostazioni: apre Plancia alla pagina di Retino.
+    Impostazioni,
     /// La risposta alla domanda «spostare nel Cestino?».
     Conferma(ContentDialogResult),
 }
@@ -52,8 +55,13 @@ impl Retino {
         match Album::apri(&percorso) {
             Ok((album, scelta)) => {
                 // Si riprende da dove si era rimasti, se non si è scelta una pagina precisa.
+                let riprendi = Ini::di("retino", "Retino").sì_o_no("riprendi", true);
                 let pagina = scelta
-                    .or_else(|| segnalibri::leggi(&album.percorso))
+                    .or_else(|| {
+                        riprendi
+                            .then(|| segnalibri::leggi(&album.percorso))
+                            .flatten()
+                    })
                     .unwrap_or(0);
                 self.album = Some(album);
                 self.errore = None;
@@ -348,11 +356,18 @@ impl Retino {
                             .orientation(Orientation::Horizontal)
                             .horizontal_alignment(HorizontalAlignment::Right)
                             .grid_column(2)
-                            .children((Self::pulsante(
-                                Symbol::FullScreen,
-                                "Schermo intero (F11)",
-                                cmd(Comando::SchermoIntero),
-                            ),)),
+                            .children((
+                                Self::pulsante(
+                                    Symbol::FullScreen,
+                                    "Schermo intero (F11)",
+                                    cmd(Comando::SchermoIntero),
+                                ),
+                                Self::pulsante(
+                                    Symbol::Setting,
+                                    "Impostazioni (Plancia)",
+                                    vista.message(Messaggio::Impostazioni),
+                                ),
+                            )),
                     )),
             )
             .into()
@@ -397,9 +412,9 @@ impl Component for Retino {
             Messaggio::Clic(c) => self.comando(c, contesto),
             Messaggio::Comando(None) => {}
             Messaggio::Pronta => {
-                sistema::icona();
+                rustbox::finestra::icona();
                 sistema::accetta_file();
-                crate::unica::aggancia(|file| {
+                rustbox::unica::aggancia(|file| {
                     if let Some(f) = file.into_iter().next() {
                         sistema::invia(Comando::Rilasciato(f.into()));
                     }
@@ -415,6 +430,11 @@ impl Component for Retino {
             }
             Messaggio::Rilasciato(_) => {}
             Messaggio::ChiudiErrore => self.errore = None,
+            Messaggio::Impostazioni => {
+                if !rustbox::plancia::apri("retino") {
+                    self.errore = Some("Plancia non c'è nella cartella di Retino.".into());
+                }
+            }
             Messaggio::Conferma(risposta) => {
                 let Some(file) = self.da_cancellare.take() else {
                     return;
@@ -467,13 +487,13 @@ impl Component for Retino {
 }
 
 pub fn avvia() {
-    if crate::impostazioni::Impostazioni::carica().una_copia {
+    if una_copia(&Ini::di("retino", "Retino")) {
         let file: Vec<String> = std::env::args_os()
             .skip(1)
             .take(1)
             .map(|a| a.to_string_lossy().into_owned())
             .collect();
-        if crate::unica::passata_a_quella_aperta(&file) {
+        if rustbox::unica::passata_a_quella_aperta("retino", &file) {
             return;
         }
     }
