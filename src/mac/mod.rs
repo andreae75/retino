@@ -18,7 +18,6 @@ use objc2_app_kit::{
 use objc2_foundation::{
     MainThreadMarker, NSArray, NSData, NSEdgeInsets, NSFileManager, NSNotification, NSPoint, NSRect, NSSize, NSURL,
 };
-use rustbox::Lingua;
 use rustbox::mac::{self as rb, Barra, Bersaglio, Voce, ns};
 
 use crate::album::Album;
@@ -648,7 +647,7 @@ pub fn avvia() {
     let mtm = rb::principale();
     let d = Delegato::new(mtm);
     rb::avvia(mtm, ProtocolObject::from_ref(&*d), |app| {
-        Barra::nuova(mtm, "Retino", Lingua::It, None)
+        Barra::nuova(mtm, "Retino", rb::lingua_del_mac("RETINO_LINGUA"), None)
             .archivio(vec![
                 Voce::new("Apri…", sel!(apri:), "o"),
                 Voce::new("Mostra nel Finder", sel!(mostraNelFinder:), "r"),
