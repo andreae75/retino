@@ -1,6 +1,6 @@
 # Retino
 
-Visualizzatore di fumetti per Windows (WinUI 3, scritto in Rust con `windows-reactor`) e per Mac (AppKit).
+Visualizzatore di fumetti per Windows (WinUI 3, scritto in Rust con `windows-reactor`) per Mac (AppKit) e per Linux (GTK4).
 Lavora insieme a [Pescatore](https://github.com/andreae75/pescatore): un clic su una copertina
 in «Completati», o su «Leggi» in una scheda finita, apre il fumetto qui.
 
@@ -57,3 +57,28 @@ c'è sempre una copia sola: i fumetti aperti dopo vanno nella finestra già aper
 
 Comandi in più rispetto a Windows: pizzico sul trackpad per ingrandire, ⌃⌘F per lo schermo intero, ⌫ per il
 Cestino, trascinamento della pagina ingrandita. I segnalibri sono in `~/Library/Application Support/retino/segnalibri.txt`.
+
+## Su Linux
+
+La finestra è in `gtk/` (GTK4): la pagina al centro e una barra in fondo con apri, pagine,
+zoom, schermo intero e Cestino. Album e segnalibri sono gli stessi delle altre versioni
+(`~/.config/retino/segnalibri.txt`).
+
+- Si sfoglia con clic sulla metà sinistra o destra, frecce, PagSu/PagGiù, spazio e rotella;
+  Home e Fine per la prima e l'ultima pagina.
+- F11, F o Alt+Invio per lo schermo intero (la barra sparisce), Esc per uscirne.
+- Ctrl+rotella, Ctrl+ e Ctrl− ingrandiscono, Ctrl+0 torna alla pagina intera; da ingrandita
+  la pagina si sposta con la rotella o trascinandola.
+- Canc, dopo la conferma, manda nel Cestino il fumetto, o la pagina se è una cartella.
+- Si apre passando il percorso, trascinando il file nella finestra o con Ctrl+O. Una copia
+  sola: un fumetto aperto con Retino già aperto va nella stessa finestra.
+- Pescatore per Linux lo usa se trova il comando `retino`.
+
+Per installarlo per l'utente (in `~/.local`, senza sudo; servono Rust e GTK 4.12):
+
+```sh
+./installa.sh
+```
+
+Provato su Ubuntu 26.04 con GNOME 50, con un fumetto CBZ di prova: pagine, clic, frecce,
+zoom e segnalibro. Il Cestino e lo schermo intero non sono ancora stati provati su Linux.

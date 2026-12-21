@@ -1,6 +1,7 @@
 //! Retino: sfoglia fumetti in CBR/CBZ o in cartelle di immagini.
 //! Pescatore lo apre quando si sceglie un fumetto in «Completati».
-//! La finestra per Windows è in `finestra.rs`, quella per Mac in `mac/`; album e segnalibri sono comuni.
+//! La finestra per Windows è in `finestra.rs`, quella per Mac in `mac/`, quella per Linux in `gtk/`;
+//! album e segnalibri sono comuni.
 
 // Nella versione finale niente finestra nera del terminale.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
@@ -32,5 +33,5 @@ fn main() {
 
 #[cfg(not(any(windows, target_os = "macos")))]
 fn main() {
-    eprintln!("Retino esiste solo per Windows e per Mac.");
+    eprintln!("Su Linux Retino è nella cartella gtk/: ./installa.sh");
 }

@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Retino
+Comment=Legge fumetti CBZ e cartelle di immagini
+Exec=retino %f
+Icon=io.github.andreae75.Retino
+Terminal=false
+Categories=Graphics;Viewer;
+MimeType=application/vnd.comicbook+zip;application/x-cbz;application/vnd.comicbook-rar;application/x-cbr;
+StartupNotify=true
