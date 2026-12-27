@@ -29,6 +29,11 @@ pub struct Finestra {
     rotella: Cell<f64>,
 }
 
+/// Le impostazioni di Retino, quelle che scrive Plancia.
+pub fn impostazioni() -> rustbox::impostazioni::Ini {
+    rustbox::impostazioni::Ini::di("retino", "Retino")
+}
+
 /// La finestra di Retino: quella che c'è, o una nuova.
 pub fn di(app: &gtk::Application) -> Rc<Finestra> {
     thread_local! {
@@ -91,6 +96,7 @@ fn crea(app: &gtk::Application) -> Rc<Finestra> {
     let piu = bottone("zoom-in-symbolic", "Ingrandisci (Ctrl+)");
     let intero = bottone("view-fullscreen-symbolic", "Schermo intero (F11)");
     let cestino = bottone("user-trash-symbolic", "Nel Cestino (Canc)");
+    let regola = bottone("emblem-system-symbolic", "Impostazioni (Plancia)");
 
     let centro = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     centro.append(&indietro);
@@ -101,6 +107,7 @@ fn crea(app: &gtk::Application) -> Rc<Finestra> {
     barra.pack_start(&apri);
     barra.pack_start(&titolo);
     barra.set_center_widget(Some(&centro));
+    barra.pack_end(&regola);
     barra.pack_end(&cestino);
     barra.pack_end(&intero);
     barra.pack_end(&piu);
@@ -147,6 +154,11 @@ fn crea(app: &gtk::Application) -> Rc<Finestra> {
     collega(&piu, |f| f.zooma(f.zoom.get() * 1.25));
     collega(&intero, |f| f.schermo_intero());
     collega(&cestino, |f| f.cestino());
+    collega(&regola, |f| {
+        if !rustbox::plancia::apri("retino") {
+            f.avviso("Plancia non c'è", "Installa Plancia, il pannello di Rustbox, per cambiare le impostazioni.");
+        }
+    });
 
     // Fuori dallo schermo intero la barra torna.
     f.finestra.connect_fullscreened_notify({
@@ -266,8 +278,12 @@ impl Finestra {
     pub fn apri(self: &Rc<Self>, percorso: &Path) {
         match Album::apri(percorso) {
             Ok((album, scelta)) => {
-                // Si riprende da dove si era rimasti, se non si è scelta una pagina precisa.
-                let pagina = scelta.or_else(|| segnalibri::leggi(&album.percorso)).unwrap_or(0);
+                // Si riprende da dove si era rimasti, se non si è scelta una pagina precisa
+                // e «riprendi» non è spento in Plancia.
+                let riprendi = impostazioni().sì_o_no("riprendi", true);
+                let pagina = scelta
+                    .or_else(|| riprendi.then(|| segnalibri::leggi(&album.percorso)).flatten())
+                    .unwrap_or(0);
                 self.album.replace(Some(album));
                 self.zoom.set(1.0);
                 self.vai(pagina);

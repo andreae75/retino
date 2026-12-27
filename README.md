@@ -30,13 +30,9 @@ Riapre ogni fumetto dall'ultima pagina letta (`%APPDATA%\retino\segnalibri.txt`)
 
 ## Impostazioni
 
-`%APPDATA%\retino\impostazioni.ini`:
-
-```ini
-una_copia=true   ; solo una copia aperta: un fumetto aperto da Esplora file va nella finestra già aperta
-```
-
-Senza il file vale `true`; con `false` ogni fumetto si apre in una finestra sua.
+Stanno in Plancia, il pannello di Rustbox: l'icona con l'ingranaggio in basso a destra la apre
+alla pagina di Retino. «Riprendi dalla pagina dove eri rimasto» e «solo una copia aperta»
+(un fumetto aperto da Esplora file, o dal gestore dei file su Linux, va nella finestra già aperta).
 
 ## Installazione
 
@@ -61,7 +57,7 @@ Cestino, trascinamento della pagina ingrandita. I segnalibri sono in `~/Library/
 ## Su Linux
 
 La finestra è in `gtk/` (GTK4): la pagina al centro e una barra in fondo con apri, pagine,
-zoom, schermo intero e Cestino. Album e segnalibri sono gli stessi delle altre versioni
+zoom, schermo intero, Cestino e l'ingranaggio che apre Plancia. Album e segnalibri sono gli stessi delle altre versioni
 (`~/.config/retino/segnalibri.txt`).
 
 - Si sfoglia con clic sulla metà sinistra o destra, frecce, PagSu/PagGiù, spazio e rotella;
@@ -71,7 +67,10 @@ zoom, schermo intero e Cestino. Album e segnalibri sono gli stessi delle altre v
   la pagina si sposta con la rotella o trascinandola.
 - Canc, dopo la conferma, manda nel Cestino il fumetto, o la pagina se è una cartella.
 - Si apre passando il percorso, trascinando il file nella finestra o con Ctrl+O. Una copia
-  sola: un fumetto aperto con Retino già aperto va nella stessa finestra.
+  sola: un fumetto aperto con Retino già aperto va nella stessa finestra, a meno che in
+  Plancia «solo una copia aperta» sia spenta (vale dal prossimo avvio).
+- «Riprendi dalla pagina dove eri rimasto» si cambia in Plancia anche con Retino aperto: vale
+  dal prossimo fumetto. Le impostazioni sono in `~/.config/retino/impostazioni.ini`.
 - Pescatore per Linux lo usa se trova il comando `retino`.
 
 Per installarlo per l'utente (in `~/.local`, senza sudo; servono Rust e GTK 4.12):

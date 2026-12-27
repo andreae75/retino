@@ -1691,6 +1691,7 @@ dependencies = [
  "dirs",
  "gtk4",
  "natord",
+ "rustbox",
  "zip",
 ]
 
@@ -1721,12 +1722,14 @@ dependencies = [
 [[package]]
 name = "rustbox"
 version = "0.1.0"
-source = "git+https://github.com/andreae75/rustbox#03cd770fefdae2dedf93649624f89b95146afe9b"
+source = "git+https://github.com/andreae75/rustbox#f4b522b847f0890a094a5453aed812eb485f0923"
 dependencies = [
  "dispatch2",
  "objc2",
  "objc2-app-kit",
  "objc2-foundation",
+ "sys-locale",
+ "windows",
 ]
 
 [[package]]
@@ -1909,6 +1912,15 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
+]
+
+[[package]]
+name = "sys-locale"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8eab9a99a024a169fe8a903cf9d4a3b3601109bcc13bd9e3c6fff259138626c4"
+dependencies = [
+ "libc",
 ]
 
 [[package]]

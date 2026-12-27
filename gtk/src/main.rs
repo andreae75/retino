@@ -1,5 +1,6 @@
 //! Retino per Linux: la finestra in GTK4. Album e segnalibri sono quelli comuni in `../src`.
-//! Una copia sola: un fumetto aperto mentre Retino è già aperto va nella stessa finestra.
+//! Una copia sola: un fumetto aperto mentre Retino è già aperto va nella stessa finestra,
+//! a meno che in Plancia «solo una copia aperta» sia spenta.
 
 #[path = "../../src/album.rs"]
 mod album;
@@ -11,9 +12,13 @@ use gtk::prelude::*;
 use gtk::{gio, glib};
 
 fn main() -> glib::ExitCode {
+    let mut flags = gio::ApplicationFlags::HANDLES_OPEN;
+    if !rustbox::impostazioni::una_copia(&finestra::impostazioni()) {
+        flags |= gio::ApplicationFlags::NON_UNIQUE;
+    }
     let app = gtk::Application::builder()
         .application_id("io.github.andreae75.Retino")
-        .flags(gio::ApplicationFlags::HANDLES_OPEN)
+        .flags(flags)
         .build();
     app.connect_activate(|app| {
         finestra::di(app);

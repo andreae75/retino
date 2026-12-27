@@ -1,5 +1,5 @@
 //! Quello che windows-reactor non offre e chiediamo direttamente a Windows:
-//! l'icona della finestra, frecce e rotella del mouse, i file trascinati, lo schermo intero.
+//! frecce e rotella del mouse, i file trascinati, lo schermo intero.
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
@@ -13,20 +13,20 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetKeyState, VIRTUAL_KEY, VK_ADD, VK_CONTROL, VK_DELETE, VK_DOWN, VK_END, VK_ESCAPE, VK_F11,
-    VK_HOME, VK_LEFT, VK_NEXT, VK_NUMPAD0, VK_OEM_MINUS, VK_OEM_PLUS, VK_PRIOR, VK_RETURN,
-    VK_RIGHT, VK_SUBTRACT, VK_UP,
+    GetAsyncKeyState, GetKeyState, VIRTUAL_KEY, VK_ADD, VK_CONTROL, VK_DELETE, VK_DOWN, VK_END,
+    VK_ESCAPE, VK_F11, VK_HOME, VK_LEFT, VK_NEXT, VK_NUMPAD0, VK_OEM_MINUS, VK_OEM_PLUS,
+    VK_PRIOR, VK_RETURN, VK_RIGHT, VK_SUBTRACT, VK_UP,
 };
 use windows::Win32::UI::Shell::{DragAcceptFiles, DragFinish, DragQueryFileW, HDROP};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, EnumChildWindows, EnumThreadWindows, GWL_STYLE, GetClientRect,
-    GetSystemMetrics, GetWindowLongPtrW, GetWindowRect, HWND_TOP, ICON_BIG, ICON_SMALL, IMAGE_ICON,
-    IsWindowVisible, LR_SHARED, LoadImageW, MSG, PM_REMOVE, SM_CXICON, SM_CXSMICON,
-    SWP_FRAMECHANGED, SWP_NOOWNERZORDER, SendMessageW, SetWindowLongPtrW, SetWindowPos,
-    SetWindowsHookExW, WH_GETMESSAGE, WM_DROPFILES, WM_KEYDOWN, WM_MOUSEWHEEL, WM_NULL, WM_SETICON,
-    WM_SYSKEYDOWN, WS_OVERLAPPEDWINDOW, WS_POPUP,
+    CallNextHookEx, EnumChildWindows, EnumThreadWindows, GA_ROOT, GWL_STYLE, GetAncestor,
+    GetClientRect, GetForegroundWindow, GetWindowLongPtrW, GetWindowRect, HWND_TOP,
+    IsWindowVisible, MSG, MSLLHOOKSTRUCT, PM_REMOVE, SWP_FRAMECHANGED, SWP_NOOWNERZORDER,
+    SetWindowLongPtrW, SetWindowPos, SetWindowsHookExW, WH_GETMESSAGE, WH_MOUSE_LL, WM_DROPFILES,
+    WM_KEYDOWN, WM_MOUSEWHEEL, WM_NULL, WM_SYSKEYDOWN, WS_OVERLAPPEDWINDOW, WS_POPUP,
+    WindowFromPoint,
 };
-use windows::core::{BOOL, PCWSTR};
+use windows::core::BOOL;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Comando {
@@ -123,39 +123,6 @@ fn finestra() -> Option<HWND> {
     trovata
 }
 
-/// L'icona dentro l'eseguibile (la mette `build.rs` con il numero 1), a ogni finestra del thread.
-pub fn icona() {
-    unsafe extern "system" fn a_una(h: HWND, _: LPARAM) -> BOOL {
-        unsafe {
-            let Ok(modulo) = GetModuleHandleW(None) else {
-                return false.into();
-            };
-            for (tipo, misura) in [(ICON_SMALL, SM_CXSMICON), (ICON_BIG, SM_CXICON)] {
-                let lato = GetSystemMetrics(misura);
-                if let Ok(icona) = LoadImageW(
-                    Some(modulo.into()),
-                    PCWSTR(1 as *const u16),
-                    IMAGE_ICON,
-                    lato,
-                    lato,
-                    LR_SHARED,
-                ) {
-                    SendMessageW(
-                        h,
-                        WM_SETICON,
-                        Some(WPARAM(tipo as usize)),
-                        Some(LPARAM(icona.0 as isize)),
-                    );
-                }
-            }
-        }
-        true.into()
-    }
-    unsafe {
-        let _ = EnumThreadWindows(GetCurrentThreadId(), Some(a_una), LPARAM(0));
-    }
-}
-
 static INVIA: OnceLock<Mutex<mpsc::Sender<Comando>>> = OnceLock::new();
 /// La rotella dei touchpad manda tanti scatti piccoli: una pagina ogni scatto intero (120).
 static ROTELLA: AtomicI32 = AtomicI32::new(0);
@@ -167,15 +134,50 @@ pub fn invia(c: Comando) {
     }
 }
 
-/// Guarda i messaggi di tastiera e rotella del thread della finestra, senza toglierli a nessuno.
+/// Ascolta la tastiera del thread della finestra e la rotella del mouse.
 /// Va chiamata sul thread della finestra; i comandi arrivano dal canale.
 pub fn ascolta() -> mpsc::Receiver<Comando> {
     let (tx, rx) = mpsc::channel();
     let _ = INVIA.set(Mutex::new(tx));
     unsafe {
         let _ = SetWindowsHookExW(WH_GETMESSAGE, Some(gancio), None, GetCurrentThreadId());
+        if let Ok(modulo) = GetModuleHandleW(None) {
+            let _ = SetWindowsHookExW(WH_MOUSE_LL, Some(rotella), Some(modulo.into()), 0);
+        }
     }
     rx
+}
+
+/// WinUI riceve la rotella per una strada che `gancio` non vede: la prendiamo prima, da Windows,
+/// solo con la nostra finestra davanti e sotto il puntatore. Con Ctrl si ingrandisce, senza si
+/// sfoglia; in entrambi i casi la togliamo a WinUI. Da ingrandita e senza Ctrl la lasciamo passare.
+unsafe extern "system" fn rotella(codice: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    unsafe {
+        if codice >= 0 && wparam.0 == WM_MOUSEWHEEL as usize {
+            let evento = &*(lparam.0 as *const MSLLHOOKSTRUCT);
+            let ctrl = GetAsyncKeyState(VK_CONTROL.0 as i32) < 0;
+            if (ctrl || !INGRANDITO.load(Ordering::Relaxed))
+                && finestra().is_some_and(|h| {
+                    GetForegroundWindow() == h
+                        && GetAncestor(WindowFromPoint(evento.pt), GA_ROOT) == h
+                })
+            {
+                let scatto = (evento.mouseData >> 16) as u16 as i16 as i32;
+                let somma = ROTELLA.fetch_add(scatto, Ordering::Relaxed) + scatto;
+                if somma.abs() >= 120 {
+                    ROTELLA.store(0, Ordering::Relaxed);
+                    invia(match (ctrl, somma < 0) {
+                        (true, true) => Comando::ZoomMeno,
+                        (true, false) => Comando::ZoomPiu,
+                        (false, true) => Comando::Avanti,
+                        (false, false) => Comando::Indietro,
+                    });
+                }
+                return LRESULT(1);
+            }
+        }
+        CallNextHookEx(None, codice, wparam, lparam)
+    }
 }
 
 fn comando(m: &MSG) -> Option<Comando> {
@@ -197,25 +199,6 @@ fn comando(m: &MSG) -> Option<Comando> {
                 VIRTUAL_KEY(0x46) if !ctrl => Some(Comando::SchermoIntero),
                 _ => None,
             }
-        }
-        WM_MOUSEWHEEL => {
-            // Con Ctrl si ingrandisce; da ingrandita la rotella la fa scorrere (ci pensa WinUI).
-            let ctrl = m.wParam.0 & 0x0008 != 0;
-            if !ctrl && INGRANDITO.load(Ordering::Relaxed) {
-                return None;
-            }
-            let scatto = (m.wParam.0 >> 16) as u16 as i16 as i32;
-            let somma = ROTELLA.fetch_add(scatto, Ordering::Relaxed) + scatto;
-            if somma.abs() < 120 {
-                return None;
-            }
-            ROTELLA.store(0, Ordering::Relaxed);
-            Some(match (ctrl, somma < 0) {
-                (true, true) => Comando::ZoomMeno,
-                (true, false) => Comando::ZoomPiu,
-                (false, true) => Comando::Avanti,
-                (false, false) => Comando::Indietro,
-            })
         }
         _ => None,
     }
@@ -241,9 +224,6 @@ unsafe extern "system" fn gancio(codice: i32, wparam: WPARAM, lparam: LPARAM) ->
                     let _ = tx.lock().map(|tx| tx.send(Comando::SchermoIntero));
                 }
             } else if let Some(c) = comando(messaggio) {
-                if messaggio.message == WM_MOUSEWHEEL && messaggio.wParam.0 & 0x0008 != 0 {
-                    messaggio.message = WM_NULL;
-                }
                 if let Some(tx) = INVIA.get() {
                     let _ = tx.lock().map(|tx| tx.send(c));
                 }

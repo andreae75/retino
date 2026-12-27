@@ -10,16 +10,12 @@
 mod album;
 #[cfg(windows)]
 mod finestra;
-#[cfg(windows)]
-mod impostazioni;
 #[cfg(target_os = "macos")]
 mod mac;
 #[cfg(any(windows, target_os = "macos"))]
 mod segnalibri;
 #[cfg(windows)]
 mod sistema;
-#[cfg(windows)]
-mod unica;
 
 #[cfg(windows)]
 fn main() {
